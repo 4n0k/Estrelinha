@@ -1,4 +1,78 @@
 <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pong</title>
+<meta name="claude:search" content="Um simples PONG em 800x500. Jogue contra o Arcade com toque ou mouse; Primeiro a chegar a 7 pontos, vence!.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0}
+body{background:#000000;color:#ffffff;display:grid;place-content:center;justify-items:center;gap:10px;font:14px system-ui,sans-serif}
+canvas{width:min(800px,100vw);aspect-ratio:8/5;background:#161616;touch-action:none}
+p{margin:0;text-align:center;padding:0 8px}
+</style>
+</head>
+<body>
+<canvas id="c" width="800" height="500"></canvas>
+<p>Mouse, toque ou Setinhas e W/S. Clique para começar. Primeiro a chegar a 7 pontos, vence!</p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d');
+const H=80,keys={};
+let p,a,ps,as,b,on=false,msg='Clique para Começar!',last=0;
+function serve(d){b={x:400,y:250,vx:360*d,vy:(Math.random()-.5)*300}}
+function reset(){p=a=210;ps=as=0;serve(1)}
+function start(){if(on)return;if(ps>6||as>6)reset();on=true}
+const clamp=v=>Math.max(0,Math.min(500-H,v));
+function move(e){const r=c.getBoundingClientRect();p=clamp((e.clientY-r.top)*500/r.height-H/2)}
+c.addEventListener('pointermove',move);
+c.addEventListener('pointerdown',e=>{move(e);start()});
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')start();if(/Space|Arrow/.test(e.code))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.code]=false);
+function hit(py,dir){
+  const off=(b.y-(py+H/2))/(H/2+6);
+  const s=Math.min(Math.hypot(b.vx,b.vy)*1.05,800);
+  b.vx=Math.cos(off)*s*dir;b.vy=Math.sin(off)*s;
+}
+function update(dt){
+  const dir=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
+  p=clamp(p+dir*480*dt);
+  if(!on)return;
+  const target=b.vx>0?b.y-H/2:210;
+  a=clamp(a+Math.max(-300*dt,Math.min(300*dt,target-a)));
+  b.x+=b.vx*dt;b.y+=b.vy*dt;
+  if(b.y<6){b.y=6;b.vy=Math.abs(b.vy)}
+  if(b.y>494){b.y=494;b.vy=-Math.abs(b.vy)}
+  if(b.vx<0&&b.x<=38&&b.x>=20&&b.y>p-6&&b.y<p+H+6)hit(p,1);
+  if(b.vx>0&&b.x>=762&&b.x<=780&&b.y>a-6&&b.y<a+H+6)hit(a,-1);
+  if(b.x<0){as++;point(-1)}
+  if(b.x>800){ps++;point(1)}
+}
+function point(d){
+  serve(d);
+  if(ps>6||as>6){on=false;msg=ps>6?'Você venceu! Clique para jogar novamente':'CPU venceu. Clique para jogar novamente'}
+}
+function draw(){
+  g.clearRect(0,0,800,500);
+  g.fillStyle='#e8f0e444';
+  for(let y=5;y<500;y+=25)g.fillRect(398,y,4,14);
+  g.fillStyle='#e8f0e4';
+  g.fillRect(20,p,12,H);g.fillRect(768,a,12,H);
+  g.textAlign='center';g.font='bold 48px monospace';
+  g.fillText(ps,340,60);g.fillText(as,460,60);
+  g.fillStyle='#ffd23f';
+  g.fillRect(b.x-6,b.y-6,12,12);
+  if(!on){g.font='24px system-ui';g.fillText(msg,400,200)}
+}
+function loop(t){
+  update(Math.min((t-last)/1000,.02));last=t;
+  draw();requestAnimationFrame(loop);
+}
+reset();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
