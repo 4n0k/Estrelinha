@@ -85,52 +85,6 @@
     box-shadow: inset 0 0 55px rgba(0, 0, 0, 0.55);
   }
 
-  /* Controls & Footer UI */
-  .controls-bar {
-    width: min(650px, 100%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    text-align: center;
-  }
-
-  .hint-text {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.45;
-    color: #cfcfcf;
-    letter-spacing: 0.02em;
-  }
-
-  .audio-toggle {
-    appearance: none;
-    background: #0d0d0d;
-    color: #f4f4f4;
-    border: 1px solid #444444;
-    border-radius: 6px;
-    padding: 6px 14px;
-    font-family: "Courier New", Courier, monospace;
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-  }
-
-  .audio-toggle:hover {
-    border-color: #ffffff;
-    background: #1a1a1a;
-  }
-
-  .audio-toggle:active {
-    transform: translateY(1px);
-  }
-
-  .audio-toggle[aria-pressed="true"] {
-    color: #888888;
-    border-color: #2e2e2e;
-  }
 </style>
 </head>
 <body>
@@ -142,22 +96,11 @@
     <div class="crt-vignette" aria-hidden="true"></div>
   </div>
 
-  <!-- Control Hints & Audio Toggle -->
-  <div class="controls-bar">
-    <p class="hint-text">
-      Mouse, toque ou teclas W/S e setas. Clique ou pressione Espaço para começar. O primeiro a chegar a 7 vence.
-    </p>
-    <button id="muteBtn" class="audio-toggle" type="button" aria-pressed="false">
-      Som: Ligado
-    </button>
-  </div>
-
 <script>
 (() => {
   // === 1. Canvas & Court Constants (650x400) ===
   const canvas = document.getElementById('pongCanvas');
   const ctx = canvas.getContext('2d');
-  const muteBtn = document.getElementById('muteBtn');
 
   const COURT_W = 650;
   const COURT_H = 400;
@@ -194,7 +137,6 @@
 
   // === 3. Authentic 1972 Atari Square-Wave Audio (Web Audio API) ===
   let audioCtx = null;
-  let isMuted = false;
 
   /**
    * Initializes or resumes the Web Audio context on first user gesture.
@@ -222,7 +164,7 @@
    * @param {number} gainLevel - Peak amplitude (0.0 to 1.0)
    */
   function playTone(frequency, duration, gainLevel = 0.08) {
-    if (isMuted || !audioCtx) return;
+    if (!audioCtx) return;
     try {
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
@@ -248,12 +190,6 @@
     wallBounce: () => playTone(226, 0.05, 0.07),
     scorePoint: () => playTone(490, 0.25, 0.09)
   };
-
-  muteBtn.addEventListener('click', () => {
-    isMuted = !isMuted;
-    muteBtn.setAttribute('aria-pressed', String(isMuted));
-    muteBtn.textContent = isMuted ? 'Som: Desligado' : 'Som: Ligado';
-  });
 
   // === 4. Blocky 7-Segment Arcade Digit Renderer ===
   // Segment map: [top, topLeft, topRight, middle, bottomLeft, bottomRight, bottom]
