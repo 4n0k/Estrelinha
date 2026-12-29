@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>PONG — 1972 Arcade</title>
+<style>
+  :root {
+    color-scheme: dark;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  *, *::before, *::after {
+    box-sizing: inherit;
+  }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #000000;
+    color: #f4f4f4;
+    font-family: "Courier New", Courier, monospace;
+    overflow-x: hidden;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 16px;
+  }
+
+  /* Vintage CRT Arcade Bezel Frame */
+  .cabinet-bezel {
+    position: relative;
+    width: min(650px, 100%);
+    aspect-ratio: 65 / 40;
+    background: #000000;
+    border-radius: 14px;
+    border: 3px solid #2b2b2b;
+    box-shadow:
+      inset 0 0 24px rgba(255, 255, 255, 0.08),
+      0 0 0 2px #111111,
+      0 18px 40px rgba(0, 0, 0, 0.9),
+      0 0 60px rgba(255, 255, 255, 0.04);
+    overflow: hidden;
+  }
+
+  /* Canvas scales responsively while maintaining exact 650x400 internal resolution */
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #000000;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  /* Subtle CRT Scanlines Overlay */
+  .crt-scanlines {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 1px,
+      rgba(0, 0, 0, 0.22) 1px,
+      rgba(0, 0, 0, 0.22) 3px
+    );
+    mix-blend-mode: normal;
+  }
+
+  /* Subtle CRT Glass Vignette */
+  .crt-vignette {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    border-radius: 11px;
+    box-shadow: inset 0 0 55px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Controls & Footer UI */
+  .controls-bar {
+    width: min(650px, 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+  }
+
+  .hint-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #cfcfcf;
+    letter-spacing: 0.02em;
+  }
+
+  .audio-toggle {
+    appearance: none;
+    background: #0d0d0d;
+    color: #f4f4f4;
+    border: 1px solid #444444;
+    border-radius: 6px;
+    padding: 6px 14px;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .audio-toggle:hover {
+    border-color: #ffffff;
+    background: #1a1a1a;
+  }
+
+  .audio-toggle:active {
+    transform: translateY(1px);
+  }
+
+  .audio-toggle[aria-pressed="true"] {
+    color: #888888;
+    border-color: #2e2e2e;
+  }
+</style>
+</head>
+<body>
+
+  <!-- Vintage CRT Monitor Container -->
+  <div class="cabinet-bezel">
+    <canvas id="pongCanvas" width="650" height="400" aria-label="Jogo Pong 1972 Arcade"></canvas>
+    <div class="crt-scanlines" aria-hidden="true"></div>
+    <div class="crt-vignette" aria-hidden="true"></div>
+  </div>
+
+  <!-- Control Hints & Audio Toggle -->
+  <div class="controls-bar">
+    <p class="hint-text">
+      Mouse, toque ou teclas W/S e setas. Clique ou pressione Espaço para começar. O primeiro a chegar a 7 vence.
+    </p>
+    <button id="muteBtn" class="audio-toggle" type="button" aria-pressed="false">
+      Som: Ligado
+    </button>
+  </div>
+
+<script>
+(() => {
+  // === 1. Canvas & Court Constants (650x400) ===
+  const canvas = document.getElementById('pongCanvas');
+  const ctx = canvas.getContext('2d');
+  const muteBtn = document.getElementById('muteBtn');
+
+  const COURT_W = 650;
+  const COURT_H = 400;
+  const CENTER_X = 325;
+
+  const PADDLE_W = 12;
+  const PADDLE_H = 76;
+  const PLAYER_X = 24;
+  const AI_X = 614;
+  const PADDLE_SPEED = 460;
+  const AI_SPEED = 295;
+
+  const BALL_SIZE = 10;
+  const BALL_HALF = BALL_SIZE / 2;
+  const BALL_BASE_SPEED = 350;
+  const BALL_MAX_SPEED = 780;
+  const WIN_SCORE = 7;
+
+  const COLOR_FG = '#f4f4f4';
+  const COLOR_WHITE = '#ffffff';
+
+  // === 2. Game State ===
+  const keys = Object.create(null);
+  let playerY = (COURT_H - PADDLE_H) / 2;
+  let aiY = (COURT_H - PADDLE_H) / 2;
+  let playerScore = 0;
+  let aiScore = 0;
+  let ball = { x: CENTER_X, y: COURT_H / 2, vx: BALL_BASE_SPEED, vy: 0 };
+
+  let isPlaying = false;
+  let statusMessage = 'CLIQUE OU ESPAÇO PARA COMEÇAR';
+  let lastTime = 0;
+  let attractBlink = 0;
+
+  // === 3. Authentic 1972 Atari Square-Wave Audio (Web Audio API) ===
+  let audioCtx = null;
+  let isMuted = false;
+
+  /**
+   * Initializes or resumes the Web Audio context on first user gesture.
+   */
+  function ensureAudio() {
+    try {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    } catch (_) {
+      // Fail silently if audio is blocked
+    }
+  }
+
+  /**
+   * Plays an authentic square-wave arcade tone.
+   * @param {number} frequency - Tone frequency in Hz
+   * @param {number} duration - Tone duration in seconds
+   * @param {number} gainLevel - Peak amplitude (0.0 to 1.0)
+   */
+  function playTone(frequency, duration, gainLevel = 0.08) {
+    if (isMuted || !audioCtx) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const now = audioCtx.currentTime;
+
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(frequency, now);
+
+      gain.gain.setValueAtTime(gainLevel, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    } catch (_) {
+      // Ignore audio scheduling errors
+    }
+  }
+
+  const sfx = {
+    paddleHit: () => playTone(459, 0.04, 0.08),
+    wallBounce: () => playTone(226, 0.05, 0.07),
+    scorePoint: () => playTone(490, 0.25, 0.09)
+  };
+
+  muteBtn.addEventListener('click', () => {
+    isMuted = !isMuted;
+    muteBtn.setAttribute('aria-pressed', String(isMuted));
+    muteBtn.textContent = isMuted ? 'Som: Desligado' : 'Som: Ligado';
+  });
+
+  // === 4. Blocky 7-Segment Arcade Digit Renderer ===
+  // Segment map: [top, topLeft, topRight, middle, bottomLeft, bottomRight, bottom]
+  const SEGMENT_MAP = {
+    0: [1, 1, 1, 0, 1, 1, 1],
+    1: [0, 0, 1, 0, 0, 1, 0],
+    2: [1, 0, 1, 1, 1, 0, 1],
+    3: [1, 0, 1, 1, 0, 1, 1],
+    4: [0, 1, 1, 1, 0, 1, 0],
+    5: [1, 1, 0, 1, 0, 1, 1],
+    6: [1, 1, 0, 1, 1, 1, 1],
+    7: [1, 0, 1, 0, 0, 1, 0],
+    8: [1, 1, 1, 1, 1, 1, 1],
+    9: [1, 1, 1, 1, 0, 1, 1]
+  };
+
+  /**
+   * Draws a classic blocky 1972 arcade digit using 7 rectangular segments.
+   * @param {number} digit - Integer 0..9
+   * @param {number} x - Top-left X coordinate
+   * @param {number} y - Top-left Y coordinate
+   * @param {number} w - Total digit width
+   * @param {number} h - Total digit height
+   * @param {number} t - Segment thickness
+   */
+  function drawArcadeDigit(digit, x, y, w = 32, h = 52, t = 8) {
+    const segs = SEGMENT_MAP[digit] || SEGMENT_MAP[0];
+    const halfH = Math.floor(h / 2);
+
+    // Top horizontal
+    if (segs[0]) ctx.fillRect(x, y, w, t);
+    // Top-left vertical
+    if (segs[1]) ctx.fillRect(x, y, t, halfH + t / 2);
+    // Top-right vertical
+    if (segs[2]) ctx.fillRect(x + w - t, y, t, halfH + t / 2);
+    // Middle horizontal
+    if (segs[3]) ctx.fillRect(x, y + halfH - t / 2, w, t);
+    // Bottom-left vertical
+    if (segs[4]) ctx.fillRect(x, y + halfH - t / 2, t, halfH + t / 2);
+    // Bottom-right vertical
+    if (segs[5]) ctx.fillRect(x + w - t, y + halfH - t / 2, t, halfH + t / 2);
+    // Bottom horizontal
+    if (segs[6]) ctx.fillRect(x, y + h - t, w, t);
+  }
+
+  /**
+   * Draws a multi-digit arcade score aligned by its center X.
+   */
+  function drawScore(value, centerX, topY) {
+    const text = String(value);
+    const digitW = 30;
+    const digitH = 50;
+    const thickness = 8;
+    const gap = 10;
+    const totalW = text.length * digitW + (text.length - 1) * gap;
+    let startX = Math.round(centerX - totalW / 2);
+
+    for (let i = 0; i < text.length; i++) {
+      const d = Number(text[i]);
+      drawArcadeDigit(d, startX, topY, digitW, digitH, thickness);
+      startX += digitW + gap;
+    }
+  }
+
+  // === 5. Core Gameplay Mechanics ===
+  function clampPaddle(y) {
+    return Math.max(0, Math.min(COURT_H - PADDLE_H, y));
+  }
+
+  function serveBall(direction) {
+    ball = {
+      x: CENTER_X,
+      y: COURT_H / 2,
+      vx: BALL_BASE_SPEED * direction,
+      vy: (Math.random() - 0.5) * 280
+    };
+  }
+
+  function resetMatch() {
+    playerY = (COURT_H - PADDLE_H) / 2;
+    aiY = (COURT_H - PADDLE_H) / 2;
+    playerScore = 0;
+    aiScore = 0;
+    serveBall(1);
+  }
+
+  function startMatch() {
+    ensureAudio();
+    if (isPlaying) return;
+    if (playerScore >= WIN_SCORE || aiScore >= WIN_SCORE) {
+      resetMatch();
+    }
+    isPlaying = true;
+  }
+
+  /**
+   * Handles classic Pong paddle deflection and slight speed escalation.
+   */
+  function handlePaddleDeflection(paddleY, dirX) {
+    sfx.paddleHit();
+    const paddleCenter = paddleY + PADDLE_H / 2;
+    const normalizedOffset = (ball.y - paddleCenter) / (PADDLE_H / 2 + BALL_HALF);
+    const currentSpeed = Math.hypot(ball.vx, ball.vy);
+    const nextSpeed = Math.min(currentSpeed * 1.055, BALL_MAX_SPEED);
+    const maxAngle = 1.05; // ~60 degrees
+    const angle = Math.max(-maxAngle, Math.min(maxAngle, normalizedOffset * maxAngle));
+
+    ball.vx = Math.cos(angle) * nextSpeed * dirX;
+    ball.vy = Math.sin(angle) * nextSpeed;
+  }
+
+  function awardPoint(nextServeDir) {
+    sfx.scorePoint();
+    serveBall(nextServeDir);
+
+    if (playerScore >= WIN_SCORE || aiScore >= WIN_SCORE) {
+      isPlaying = false;
+      statusMessage = playerScore >= WIN_SCORE
+        ? 'VOCÊ VENCEU!'
+        : 'COMPUTADOR VENCEU';
+    }
+  }
+
+  // === 6. Input Handling (Mouse, Touch, Keyboard) ===
+  function movePaddleByPointer(event) {
+    const rect = canvas.getBoundingClientRect();
+    const scaledY = ((event.clientY - rect.top) / rect.height) * COURT_H;
+    playerY = clampPaddle(scaledY - PADDLE_H / 2);
+  }
+
+  canvas.addEventListener('pointermove', movePaddleByPointer);
+  canvas.addEventListener('pointerdown', (event) => {
+    movePaddleByPointer(event);
+    startMatch();
+  });
+
+  window.addEventListener('keydown', (event) => {
+    keys[event.code] = true;
+    if (event.code === 'Space') {
+      event.preventDefault();
+      startMatch();
+    } else if (event.code === 'ArrowUp' || event.code === 'ArrowDown') {
+      event.preventDefault();
+    }
+  });
+
+  window.addEventListener('keyup', (event) => {
+    keys[event.code] = false;
+  });
+
+  // === 7. Update & Render Loop ===
+  function update(dt) {
+    attractBlink += dt;
+
+    // Keyboard paddle control always active for responsiveness
+    const moveDir = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+    if (moveDir !== 0) {
+      playerY = clampPaddle(playerY + moveDir * PADDLE_SPEED * dt);
+    }
+
+    if (!isPlaying) return;
+
+    // Simple fair AI tracking the ball when moving toward right side
+    const aiTargetY = ball.vx > 0 ? ball.y - PADDLE_H / 2 : (COURT_H - PADDLE_H) / 2;
+    const aiDelta = aiTargetY - aiY;
+    aiY = clampPaddle(aiY + Math.max(-AI_SPEED * dt, Math.min(AI_SPEED * dt, aiDelta)));
+
+    // Move ball
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+
+    // Top & bottom wall bounce
+    if (ball.y - BALL_HALF < 0) {
+      ball.y = BALL_HALF;
+      ball.vy = Math.abs(ball.vy);
+      sfx.wallBounce();
+    } else if (ball.y + BALL_HALF > COURT_H) {
+      ball.y = COURT_H - BALL_HALF;
+      ball.vy = -Math.abs(ball.vy);
+      sfx.wallBounce();
+    }
+
+    // Player paddle collision (left side)
+    if (
+      ball.vx < 0 &&
+      ball.x - BALL_HALF <= PLAYER_X + PADDLE_W &&
+      ball.x + BALL_HALF >= PLAYER_X &&
+      ball.y + BALL_HALF >= playerY &&
+      ball.y - BALL_HALF <= playerY + PADDLE_H
+    ) {
+      ball.x = PLAYER_X + PADDLE_W + BALL_HALF;
+      handlePaddleDeflection(playerY, 1);
+    }
+
+    // AI paddle collision (right side)
+    if (
+      ball.vx > 0 &&
+      ball.x + BALL_HALF >= AI_X &&
+      ball.x - BALL_HALF <= AI_X + PADDLE_W &&
+      ball.y + BALL_HALF >= aiY &&
+      ball.y - BALL_HALF <= aiY + PADDLE_H
+    ) {
+      ball.x = AI_X - BALL_HALF;
+      handlePaddleDeflection(aiY, -1);
+    }
+
+    // Scoring
+    if (ball.x + BALL_HALF < 0) {
+      aiScore++;
+      awardPoint(-1);
+    } else if (ball.x - BALL_HALF > COURT_W) {
+      playerScore++;
+      awardPoint(1);
+    }
+  }
+
+  function render() {
+    // Pure black arcade court
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, COURT_W, COURT_H);
+
+    // Subtle phosphor white glow for all elements
+    ctx.save();
+    ctx.fillStyle = COLOR_FG;
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.55)';
+    ctx.shadowBlur = 7;
+
+    // Classic dashed center net at x = 325
+    const dashW = 4;
+    const dashH = 12;
+    const dashStep = 24;
+    for (let y = 6; y < COURT_H; y += dashStep) {
+      ctx.fillRect(CENTER_X - dashW / 2, y, dashW, dashH);
+    }
+
+    // Classic 7-segment arcade scoreboard digits
+    drawScore(playerScore, CENTER_X - 78, 28);
+    drawScore(aiScore, CENTER_X + 78, 28);
+
+    // Left (player) & right (AI) paddles
+    ctx.fillStyle = COLOR_WHITE;
+    ctx.fillRect(PLAYER_X, Math.round(playerY), PADDLE_W, PADDLE_H);
+    ctx.fillRect(AI_X, Math.round(aiY), PADDLE_W, PADDLE_H);
+
+    // Square monochrome arcade ball (10x10)
+    if (isPlaying || (playerScore < WIN_SCORE && aiScore < WIN_SCORE)) {
+      ctx.fillRect(
+        Math.round(ball.x - BALL_HALF),
+        Math.round(ball.y - BALL_HALF),
+        BALL_SIZE,
+        BALL_SIZE
+      );
+    }
+
+    // Attract / Game Over status text
+    if (!isPlaying) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLOR_WHITE;
+
+      if (playerScore >= WIN_SCORE || aiScore >= WIN_SCORE) {
+        ctx.font = 'bold 28px "Courier New", Courier, monospace';
+        ctx.fillText(statusMessage, CENTER_X, 168);
+
+        if (Math.floor(attractBlink * 2) % 2 === 0) {
+          ctx.font = 'bold 16px "Courier New", Courier, monospace';
+          ctx.fillText('CLIQUE OU ESPAÇO PARA JOGAR NOVAMENTE', CENTER_X, 224);
+        }
+      } else {
+        if (Math.floor(attractBlink * 2) % 2 === 0) {
+          ctx.font = 'bold 18px "Courier New", Courier, monospace';
+          ctx.fillText('CLIQUE OU ESPAÇO PARA COMEÇAR', CENTER_X, 162);
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.025);
+    lastTime = timestamp;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Boot the game
+  resetMatch();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
